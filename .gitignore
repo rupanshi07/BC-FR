@@ -13,3 +13,7 @@ __pycache__/
 # Temporary files
 *.log
 .DS_Store
+
+# Downloaded datasets
+/datasets/horse2zebra/
+/datasets/horse2zebra.zip
