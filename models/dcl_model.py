@@ -80,9 +80,9 @@ class DCLModel(BaseModel):
         self.visual_names = visual_names_A + visual_names_B  # combine visualizations for A and B
 
         if self.isTrain:
-            self.model_names = ['G_A', 'F1', 'D_A', 'G_B', 'F2', 'D_B']
-        else:  # during test time, only load G
-            self.model_names = ['G_A', 'G_B']
+            self.model_names = ['G_A', 'F1', 'D_A', 'G_B', 'F2', 'D_B', 'A_A', 'A_B']
+        else:  # during test time
+            self.model_names = ['G_A', 'G_B', 'A_A', 'A_B']
 
         # define networks (both generator and discriminator)
         self.netG_A = networks.define_G(opt.input_nc, opt.output_nc, opt.ngf, opt.netG, opt.normG,
@@ -148,6 +148,7 @@ class DCLModel(BaseModel):
                                                 lr=opt.lr, betas=(opt.beta1, opt.beta2))
             self.optimizers.append(self.optimizer_G)
             self.optimizers.append(self.optimizer_D)
+            self.optimizers.append(self.optimizer_A)
 
     def data_dependent_initialize(self, data):
         """
@@ -179,14 +180,20 @@ class DCLModel(BaseModel):
         self.backward_D_B()  # calculate graidents for D_B
         self.optimizer_D.step()
 
-        # update G
+        # update G and attention networks
         self.set_requires_grad([self.netD_A, self.netD_B], False)
         self.optimizer_G.zero_grad()
+        self.optimizer_A.zero_grad()
+
         if self.opt.netF == 'mlp_sample':
             self.optimizer_F.zero_grad()
+
         self.loss_G = self.compute_G_loss()
         self.loss_G.backward()
+
         self.optimizer_G.step()
+        self.optimizer_A.step()
+
         if self.opt.netF == 'mlp_sample':
             self.optimizer_F.step()
 
@@ -203,7 +210,8 @@ class DCLModel(BaseModel):
 
     ####################################################################################################################
     def mask_layer(self, foreground, background, mask):
-        img = foreground * mask + background * (1- mask)
+        mask = (mask + 1.0) / 2.0
+        img = foreground * mask + background * (1.0 - mask)
         return img
     ####################################################################################################################
 
