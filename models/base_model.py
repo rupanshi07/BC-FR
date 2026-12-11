@@ -1,4 +1,6 @@
 import os
+import random
+import numpy as np
 import torch
 from collections import OrderedDict
 from abc import ABC, abstractmethod
@@ -179,6 +181,155 @@ class BaseModel(ABC):
                 else:
                     torch.save(net.cpu().state_dict(), save_path)
 
+    # ---------------------------------------------------------
+    # FULL TRAINING-STATE CHECKPOINTING
+    # ---------------------------------------------------------
+
+    def save_training_state(self, path, next_epoch, total_iters):
+        """Save networks, optimizers, schedulers, and random states."""
+
+        model_states = {}
+
+        for name in self.model_names:
+            if isinstance(name, str):
+                net = getattr(self, 'net' + name)
+
+                if isinstance(net, torch.nn.DataParallel):
+                    net = net.module
+
+                model_states[name] = {
+                    key: value.detach().cpu()
+                    for key, value in net.state_dict().items()
+                }
+
+        checkpoint = {
+            'model_states': model_states,
+
+            'optimizer_states': [
+                optimizer.state_dict()
+                for optimizer in self.optimizers
+            ],
+
+            'scheduler_states': [
+                scheduler.state_dict()
+                for scheduler in self.schedulers
+            ],
+
+            'python_rng_state': random.getstate(),
+            'numpy_rng_state': np.random.get_state(),
+            'torch_rng_state': torch.get_rng_state(),
+
+            'cuda_rng_states': (
+                torch.cuda.get_rng_state_all()
+                if torch.cuda.is_available()
+                else None
+            ),
+
+            'next_epoch': next_epoch,
+            'total_iters': total_iters,
+
+            'model_names': [
+                name for name in self.model_names
+                if isinstance(name, str)
+            ],
+        }
+
+        os.makedirs(
+            os.path.dirname(os.path.abspath(path)),
+            exist_ok=True
+        )
+
+        torch.save(checkpoint, path)
+
+        print('Full training state saved to:', path)
+
+    def load_training_state(self, path):
+        """Restore networks, optimizers, schedulers, and random states."""
+
+        if not os.path.isfile(path):
+            raise FileNotFoundError(
+                'Training-state checkpoint not found: ' + path
+            )
+
+        checkpoint = torch.load(
+            path,
+            map_location=self.device,
+            weights_only=False
+        )
+
+        saved_names = checkpoint['model_names']
+
+        current_names = [
+            name for name in self.model_names
+            if isinstance(name, str)
+        ]
+
+        if saved_names != current_names:
+            raise ValueError(
+                'Checkpoint model names do not match the current model.'
+            )
+
+        if len(checkpoint['optimizer_states']) != len(self.optimizers):
+            raise ValueError(
+                'Optimizer count does not match checkpoint.'
+            )
+
+        if len(checkpoint['scheduler_states']) != len(self.schedulers):
+            raise ValueError(
+                'Scheduler count does not match checkpoint.'
+            )
+
+        for name, state_dict in checkpoint['model_states'].items():
+            net = getattr(self, 'net' + name)
+
+            if isinstance(net, torch.nn.DataParallel):
+                net = net.module
+
+            net.load_state_dict(state_dict)
+
+        for optimizer, state in zip(
+            self.optimizers,
+            checkpoint['optimizer_states']
+        ):
+            optimizer.load_state_dict(state)
+
+        for scheduler, state in zip(
+            self.schedulers,
+            checkpoint['scheduler_states']
+        ):
+            scheduler.load_state_dict(state)
+
+        # Restore Python random state.
+        random.setstate(checkpoint['python_rng_state'])
+
+        # Restore NumPy random state.
+        np.random.set_state(checkpoint['numpy_rng_state'])
+
+        # Restore CPU PyTorch random state.
+        torch.set_rng_state(
+            checkpoint['torch_rng_state'].cpu()
+        )
+
+        # Restore CUDA random states.
+        if (
+            checkpoint['cuda_rng_states'] is not None
+            and torch.cuda.is_available()
+        ):
+            cuda_rng_states = [
+                state.cpu()
+                for state in checkpoint['cuda_rng_states']
+            ]
+
+            torch.cuda.set_rng_state_all(cuda_rng_states)
+
+        print('Full training state restored from:', path)
+
+        return (
+            checkpoint['next_epoch'],
+            checkpoint['total_iters']
+        )
+
+    # ---------------------------------------------------------
     def __patch_instance_norm_state_dict(self, state_dict, module, keys, i=0):
         """Fix InstanceNorm checkpoints incompatibility (prior to 0.4)"""
         key = keys[i]
