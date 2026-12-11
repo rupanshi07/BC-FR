@@ -234,6 +234,12 @@ class BaseModel(ABC):
             ],
         }
 
+        # Save optional model-specific training state.
+        if hasattr(self, 'get_extra_training_state'):
+            checkpoint['extra_training_state'] = (
+                self.get_extra_training_state()
+            )
+
         os.makedirs(
             os.path.dirname(os.path.abspath(path)),
             exist_ok=True
@@ -321,6 +327,12 @@ class BaseModel(ABC):
             ]
 
             torch.cuda.set_rng_state_all(cuda_rng_states)
+
+        # Restore optional model-specific training state.
+        if hasattr(self, 'load_extra_training_state'):
+            self.load_extra_training_state(
+                checkpoint.get('extra_training_state')
+            )
 
         print('Full training state restored from:', path)
 

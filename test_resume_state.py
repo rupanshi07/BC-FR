@@ -55,6 +55,11 @@ def main():
         original_scheduler_epochs
     )
 
+    # Set known adaptive CLIP values for checkpoint testing.
+    model.clip_ema_A = 0.37
+    model.clip_ema_B = 0.82
+    model.clip_weight_A = 1.25
+    model.clip_weight_B = 0.75
     # Save the original generator parameter.
     original_parameter = (
         next(model.netG_A.parameters())
@@ -98,6 +103,12 @@ def main():
         scheduler.last_epoch = -100
 
     print("Scheduler positions deliberately modified.")
+    # Deliberately modify adaptive CLIP state.
+    model.clip_ema_A = 9.0
+    model.clip_ema_B = 9.0
+    model.clip_weight_A = 9.0
+    model.clip_weight_B = 9.0
+
 
     print("\n========== RESTORE TEST ==========")
 
@@ -105,6 +116,15 @@ def main():
         model.load_training_state(checkpoint_path)
     )
 
+    # Verify adaptive CLIP state restoration.
+    adaptive_state_restored = (
+        model.clip_ema_A == 0.37
+        and model.clip_ema_B == 0.82
+        and model.clip_weight_A == 1.25
+        and model.clip_weight_B == 0.75
+    )
+
+    print("Adaptive CLIP state restored:", adaptive_state_restored)
     # Verify generator parameter restoration.
     restored_parameter = (
         next(model.netG_A.parameters())
@@ -165,6 +185,9 @@ def main():
 
     print("\n========== FINAL CHECK ==========")
 
+    assert adaptive_state_restored, (
+        "Adaptive CLIP state was not restored."
+    )
     assert parameter_restored, (
         "Generator parameter was not restored."
     )

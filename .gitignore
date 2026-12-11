@@ -17,3 +17,6 @@ __pycache__/
 # Downloaded datasets
 /datasets/horse2zebra/
 /datasets/horse2zebra.zip
+
+# Generated training checkpoints and experiment logs
+/checkpoints/*
