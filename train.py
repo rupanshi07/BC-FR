@@ -1,5 +1,7 @@
 
 import time
+import random
+import numpy as np
 import os
 import itertools
 import torch
@@ -13,6 +15,20 @@ from util.visualizer import Visualizer
 if __name__ == '__main__':
 
     opt = TrainOptions().parse()
+
+    # ---------------------------------------------------------
+    # Reproducibility: initialize random generators
+    # ---------------------------------------------------------
+
+    random.seed(opt.seed)
+    np.random.seed(opt.seed)
+    torch.manual_seed(opt.seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(opt.seed)
+
+    print('Random seed:', opt.seed)
+
 
     dataset = create_dataset(opt)
     dataset_size = len(dataset)
